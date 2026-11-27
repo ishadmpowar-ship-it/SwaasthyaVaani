@@ -1,0 +1,465 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedSupervisor() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'isha.dmpowar@gmail.com';
+    }
+
+    function isSupervisor() {
+      return isBootstrappedSupervisor()
+        || (isVerified() && exists(/databases/$(database)/documents/supervisors/$(request.auth.uid)));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'assignedVillage',
+          'preferredLanguage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'assignedVillage',
+          'preferredLanguage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['worker', 'supervisor']
+        && data.assignedVillage is string && data.assignedVillage.size() <= 120
+        && data.preferredLanguage in ['en', 'hi', 'mr', 'ta', 'te', 'ml', 'pa', 'gu']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SupervisorEntry
+    function isValidSupervisorEntry(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: Beneficiary
+    function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'name', 'age', 'ageUnit', 'gender', 'householdId', 'village', 'phone',
+          'category', 'mcpCardNumber', 'lmpDate', 'eddDate', 'dedupeKey',
+          'registeredByUid', 'registeredByName', 'activeRiskCount', 'lastVisitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'age', 'ageUnit', 'gender', 'householdId', 'village', 'phone',
+          'category', 'mcpCardNumber', 'lmpDate', 'eddDate', 'dedupeKey',
+          'registeredByUid', 'registeredByName', 'activeRiskCount', 'lastVisitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.age is number && data.age >= 0 && data.age <= 120
+        && data.ageUnit in ['years', 'months', 'days']
+        && data.gender in ['female', 'male', 'other']
+        && data.householdId is string && data.householdId.size() >= 1 && data.householdId.size() <= 40
+        && data.householdId.matches('^[a-zA-Z0-9_\\-\\s/]+$')
+        && data.village is string && data.village.size() >= 1 && data.village.size() <= 120
+        && data.phone is string && data.phone.size() <= 20
+        && data.category in ['pregnant', 'postnatal', 'child', 'general']
+        && data.mcpCardNumber is string && data.mcpCardNumber.size() <= 40
+        && data.lmpDate is string && data.lmpDate.size() <= 20
+        && data.eddDate is string && data.eddDate.size() <= 20
+        && data.dedupeKey is string && data.dedupeKey.size() >= 1 && data.dedupeKey.size() <= 200
+        && isValidId(data.registeredByUid)
+        && data.registeredByName is string && data.registeredByName.size() >= 1 && data.registeredByName.size() <= 120
+        && data.activeRiskCount is number && data.activeRiskCount >= 0 && data.activeRiskCount <= 50
+        && data.lastVisitDate is string && data.lastVisitDate.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: VisitRecord
+    function isValidVisitRecord(data) {
+      return data.keys().hasAll([
+          'beneficiaryId', 'beneficiaryName', 'beneficiaryVillage', 'householdId',
+          'visitType', 'status', 'followUpStatus', 'followUpDate', 'transcript',
+          'detectedLanguages', 'structuredData', 'fieldSources', 'alerts',
+          'hasHighRiskAlert', 'missingFieldCount', 'suppliesDistributed',
+          'referralRequired', 'referralReason', 'workerUid', 'workerName',
+          'workerVerified', 'supervisorNotes', 'reviewedByUid', 'visitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'beneficiaryId', 'beneficiaryName', 'beneficiaryVillage', 'householdId',
+          'householdVisitId', 'visitType', 'status', 'followUpStatus', 'followUpDate', 'transcript',
+          'detectedLanguages', 'structuredData', 'fieldSources', 'alerts',
+          'hasHighRiskAlert', 'missingFieldCount', 'suppliesDistributed',
+          'referralRequired', 'referralReason', 'workerUid', 'workerName',
+          'workerVerified', 'supervisorNotes', 'reviewedByUid', 'visitDate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.beneficiaryId)
+        && data.beneficiaryName is string && data.beneficiaryName.size() >= 1 && data.beneficiaryName.size() <= 120
+        && data.beneficiaryVillage is string && data.beneficiaryVillage.size() >= 1 && data.beneficiaryVillage.size() <= 120
+        && data.householdId is string && data.householdId.size() >= 1 && data.householdId.size() <= 40
+        && (!('householdVisitId' in data) || (data.householdVisitId is string && data.householdVisitId.size() <= 128))
+        && data.visitType in ['pregnancy_anc', 'newborn_child', 'vaccination', 'general_home', 'birth_death']
+        && data.status in ['draft', 'confirmed', 'reviewed']
+        && data.followUpStatus in ['none', 'pending', 'scheduled', 'referred', 'completed']
+        && data.followUpDate is string && data.followUpDate.size() <= 30
+        && data.transcript is string && data.transcript.size() <= 12000
+        && data.detectedLanguages is list && data.detectedLanguages.size() <= 5
+        && (data.detectedLanguages.size() == 0 || data.detectedLanguages[0] is string)
+        && data.structuredData is map
+        && data.fieldSources is map
+        && data.alerts is list && data.alerts.size() <= 15
+        && (data.alerts.size() == 0 || data.alerts[0] is map)
+        && data.hasHighRiskAlert is bool
+        && data.missingFieldCount is number && data.missingFieldCount >= 0 && data.missingFieldCount <= 50
+        && data.suppliesDistributed is list && data.suppliesDistributed.size() <= 15
+        && (data.suppliesDistributed.size() == 0 || data.suppliesDistributed[0] is map)
+        && data.referralRequired is bool
+        && data.referralReason is string && data.referralReason.size() <= 500
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 120
+        && data.workerVerified is bool
+        && data.supervisorNotes is string && data.supervisorNotes.size() <= 2000
+        && data.reviewedByUid is string && data.reviewedByUid.size() <= 128
+        && data.visitDate is string && data.visitDate.size() >= 1 && data.visitDate.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DrugKitItem
+    function isValidDrugKitItem(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'code', 'itemName', 'unit', 'openingStock',
+          'distributedQty', 'remainingQty', 'lowStockThreshold', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'code', 'itemName', 'unit', 'openingStock',
+          'distributedQty', 'remainingQty', 'lowStockThreshold', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.code)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40
+        && data.openingStock is number && data.openingStock >= 0 && data.openingStock <= 100000
+        && data.distributedQty is number && data.distributedQty >= 0 && data.distributedQty <= 100000
+        && data.remainingQty is number && data.remainingQty >= 0 && data.remainingQty <= 100000
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AlertRule
+    function isValidAlertRule(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'code', 'visitType', 'title', 'severity', 'enabled',
+          'thresholdValue', 'thresholdUnit', 'conditionSummary', 'recommendation',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'code', 'visitType', 'title', 'severity', 'enabled',
+          'thresholdValue', 'thresholdUnit', 'conditionSummary', 'recommendation',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.code)
+        && data.visitType in ['pregnancy_anc', 'newborn_child', 'vaccination', 'general_home', 'birth_death']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.severity in ['high', 'medium', 'info']
+        && data.enabled is bool
+        && data.thresholdValue is number && data.thresholdValue >= 0 && data.thresholdValue <= 1000
+        && data.thresholdUnit is string && data.thresholdUnit.size() <= 40
+        && data.conditionSummary is string && data.conditionSummary.size() >= 1 && data.conditionSummary.size() <= 400
+        && data.recommendation is string && data.recommendation.size() >= 1 && data.recommendation.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: HouseholdVisit
+    function isValidHouseholdVisit(data) {
+      return data.keys().hasAll([
+          'householdId', 'village', 'visitDate', 'visitDateTime', 'transcript',
+          'detectedLanguages', 'beneficiaryIds', 'beneficiaryNames', 'visitRecordIds',
+          'identifiedCount', 'savedRecordCount', 'workerUid', 'workerName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'householdId', 'village', 'visitDate', 'visitDateTime', 'transcript',
+          'detectedLanguages', 'beneficiaryIds', 'beneficiaryNames', 'visitRecordIds',
+          'identifiedCount', 'savedRecordCount', 'workerUid', 'workerName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.householdId is string && data.householdId.size() >= 1 && data.householdId.size() <= 40
+        && data.householdId.matches('^[a-zA-Z0-9_\\-\\s/]+$')
+        && data.village is string && data.village.size() >= 1 && data.village.size() <= 120
+        && data.visitDate is string && data.visitDate.size() >= 1 && data.visitDate.size() <= 30
+        && data.visitDateTime is string && data.visitDateTime.size() >= 1 && data.visitDateTime.size() <= 40
+        && data.transcript is string && data.transcript.size() <= 12000
+        && data.detectedLanguages is list && data.detectedLanguages.size() <= 5
+        && (data.detectedLanguages.size() == 0 || data.detectedLanguages[0] is string)
+        && data.beneficiaryIds is list && data.beneficiaryIds.size() <= 20
+        && (data.beneficiaryIds.size() == 0 || data.beneficiaryIds[0] is string)
+        && data.beneficiaryNames is list && data.beneficiaryNames.size() <= 20
+        && (data.beneficiaryNames.size() == 0 || data.beneficiaryNames[0] is string)
+        && data.visitRecordIds is list && data.visitRecordIds.size() <= 20
+        && (data.visitRecordIds.size() == 0 || data.visitRecordIds[0] is string)
+        && data.identifiedCount is number && data.identifiedCount >= 0 && data.identifiedCount <= 20
+        && data.savedRecordCount is number && data.savedRecordCount >= 0 && data.savedRecordCount <= 20
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (PII isolated to owner or supervisor)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isSupervisor());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'worker' || isBootstrappedSupervisor());
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates preferences (cannot change role)
+          (request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'assignedVillage', 'preferredLanguage', 'updatedAt']))
+          ||
+          // Action: Supervisor updates role or assignment
+          (isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedVillage', 'displayName', 'preferredLanguage', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Collection: /supervisors/{userId}
+    match /supervisors/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedSupervisor());
+      allow list: if isBootstrappedSupervisor();
+      allow create: if isBootstrappedSupervisor()
+        && isValidId(userId)
+        && isValidSupervisorEntry(incoming())
+        && incoming().uid == userId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedSupervisor() && isValidId(userId);
+    }
+
+    // Collection: /beneficiaries/{beneficiaryId}
+    match /beneficiaries/{beneficiaryId} {
+      allow get: if isVerified() && isValidId(beneficiaryId)
+        && (existing().registeredByUid == request.auth.uid || isSupervisor());
+      allow list: if isVerified()
+        && (resource.data.registeredByUid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(beneficiaryId)
+        && isValidBeneficiary(incoming())
+        && incoming().registeredByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(beneficiaryId)
+        && isValidBeneficiary(incoming())
+        && incoming().registeredByUid == existing().registeredByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Worker updates clinical profile or visit summary
+          (existing().registeredByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'age', 'ageUnit', 'gender', 'householdId', 'village', 'phone',
+              'category', 'mcpCardNumber', 'lmpDate', 'eddDate', 'dedupeKey',
+              'activeRiskCount', 'lastVisitDate', 'updatedAt'
+            ]))
+          ||
+          // Action: Supervisor updates beneficiary profile or risk count
+          (isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'age', 'ageUnit', 'gender', 'householdId', 'village', 'phone',
+              'category', 'mcpCardNumber', 'lmpDate', 'eddDate', 'dedupeKey',
+              'activeRiskCount', 'lastVisitDate', 'updatedAt'
+            ]))
+        );
+      allow delete: if isSupervisor() && isValidId(beneficiaryId);
+    }
+
+    // Collection: /visits/{visitId}
+    match /visits/{visitId} {
+      allow get: if isVerified() && isValidId(visitId)
+        && (existing().workerUid == request.auth.uid || isSupervisor());
+      allow list: if isVerified()
+        && (resource.data.workerUid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(visitId)
+        && isValidVisitRecord(incoming())
+        && incoming().workerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status in ['draft', 'confirmed'] || isSupervisor())
+        && exists(/databases/$(database)/documents/beneficiaries/$(incoming().beneficiaryId));
+      allow update: if isVerified()
+        && isValidId(visitId)
+        && isValidVisitRecord(incoming())
+        && incoming().workerUid == existing().workerUid
+        && incoming().beneficiaryId == existing().beneficiaryId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Worker edits draft or unreviewed visit (Terminal state lock blocks edits after 'reviewed')
+          (existing().workerUid == request.auth.uid
+            && existing().status != 'reviewed'
+            && incoming().status in ['draft', 'confirmed']
+            && incoming().reviewedByUid == existing().reviewedByUid
+            && incoming().supervisorNotes == existing().supervisorNotes
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'followUpStatus', 'followUpDate', 'transcript',
+              'detectedLanguages', 'structuredData', 'fieldSources', 'alerts',
+              'hasHighRiskAlert', 'missingFieldCount', 'suppliesDistributed',
+              'referralRequired', 'referralReason', 'workerVerified', 'visitDate', 'updatedAt'
+            ]))
+          ||
+          // Action 2: Sector owner marks their own unreviewed visit as reviewed (locked once reviewed)
+          (existing().workerUid == request.auth.uid
+            && existing().status != 'reviewed'
+            && incoming().status == 'reviewed'
+            && incoming().reviewedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'followUpStatus', 'followUpDate', 'supervisorNotes',
+              'reviewedByUid', 'updatedAt'
+            ]))
+          ||
+          // Action 3: Global Supervisor reviews or updates any visit (including overriding terminal state)
+          (isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'followUpStatus', 'followUpDate', 'supervisorNotes',
+              'reviewedByUid', 'updatedAt'
+            ]))
+        );
+      allow delete: if isSupervisor() && isValidId(visitId);
+    }
+
+    // Collection: /householdVisits/{householdVisitId}
+    match /householdVisits/{householdVisitId} {
+      allow get: if isVerified() && isValidId(householdVisitId)
+        && (existing().workerUid == request.auth.uid || isSupervisor());
+      allow list: if isVerified()
+        && (resource.data.workerUid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(householdVisitId)
+        && isValidHouseholdVisit(incoming())
+        && incoming().workerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(householdVisitId)
+        && isValidHouseholdVisit(incoming())
+        && incoming().workerUid == existing().workerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().workerUid == request.auth.uid || isSupervisor())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'beneficiaryIds', 'beneficiaryNames', 'visitRecordIds',
+          'identifiedCount', 'savedRecordCount', 'updatedAt'
+        ]);
+      allow delete: if isSupervisor() && isValidId(householdVisitId);
+    }
+
+    // Collection: /drugKitStock/{itemId}
+    match /drugKitStock/{itemId} {
+      allow get: if isVerified() && isValidId(itemId)
+        && (existing().ownerUid == request.auth.uid || isSupervisor());
+      allow list: if isVerified()
+        && (resource.data.ownerUid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidDrugKitItem(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidDrugKitItem(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerUid == request.auth.uid || isSupervisor())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'openingStock', 'distributedQty', 'remainingQty', 'lowStockThreshold', 'itemName', 'unit', 'updatedAt'
+          ])
+        );
+      allow delete: if isSupervisor() && isValidId(itemId);
+    }
+
+    // Collection: /alertRules/{ruleId}
+    match /alertRules/{ruleId} {
+      allow get: if isVerified() && isValidId(ruleId)
+        && (existing().ownerUid == request.auth.uid || isSupervisor());
+      allow list: if isVerified()
+        && (resource.data.ownerUid == request.auth.uid || isBootstrappedSupervisor());
+      allow create: if isVerified()
+        && isValidId(ruleId)
+        && isValidAlertRule(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(ruleId)
+        && isValidAlertRule(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSupervisor() || existing().ownerUid == request.auth.uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'enabled', 'thresholdValue', 'thresholdUnit', 'severity', 'title',
+            'conditionSummary', 'recommendation', 'updatedAt'
+          ])
+        );
+      allow delete: if isSupervisor() && isValidId(ruleId);
+    }
+  }
+}

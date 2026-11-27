@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated ASHA/ANM health worker or supervisor profile with role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["worker", "supervisor"] },
+        "assignedVillage": { "type": "string", "maxLength": 120 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi", "mr", "ta", "te", "ml", "pa", "gu"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "assignedVillage", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "SupervisorEntry": {
+      "title": "SupervisorEntry",
+      "description": "Trusted allowlist entry granting supervisor privileges to a verified user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Beneficiary": {
+      "title": "Beneficiary",
+      "description": "Household beneficiary registered by an ASHA/ANM health worker with duplicate prevention metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "age": { "type": "number" },
+        "ageUnit": { "type": "string", "enum": ["years", "months", "days"] },
+        "gender": { "type": "string", "enum": ["female", "male", "other"] },
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-\\s/]+$" },
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["pregnant", "postnatal", "child", "general"] },
+        "mcpCardNumber": { "type": "string", "maxLength": 40 },
+        "lmpDate": { "type": "string", "maxLength": 20 },
+        "eddDate": { "type": "string", "maxLength": 20 },
+        "dedupeKey": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "registeredByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registeredByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "activeRiskCount": { "type": "number" },
+        "lastVisitDate": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "age", "ageUnit", "gender", "householdId", "village", "phone", "category", "mcpCardNumber", "lmpDate", "eddDate", "dedupeKey", "registeredByUid", "registeredByName", "activeRiskCount", "lastVisitDate", "createdAt", "updatedAt"]
+    },
+    "VisitRecord": {
+      "title": "VisitRecord",
+      "description": "Structured home visit documentation with preserved multilingual transcript, source attributions, rule alerts, and supervisor review status.",
+      "type": "object",
+      "properties": {
+        "beneficiaryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "beneficiaryName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "beneficiaryVillage": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "householdVisitId": { "type": "string", "maxLength": 128 },
+        "visitType": { "type": "string", "enum": ["pregnancy_anc", "newborn_child", "vaccination", "general_home", "birth_death"] },
+        "status": { "type": "string", "enum": ["draft", "confirmed", "reviewed"] },
+        "followUpStatus": { "type": "string", "enum": ["none", "pending", "scheduled", "referred", "completed"] },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "transcript": { "type": "string", "maxLength": 12000 },
+        "detectedLanguages": { "type": "array" },
+        "structuredData": { "type": "object" },
+        "fieldSources": { "type": "object" },
+        "alerts": { "type": "array" },
+        "hasHighRiskAlert": { "type": "boolean" },
+        "missingFieldCount": { "type": "number" },
+        "suppliesDistributed": { "type": "array" },
+        "referralRequired": { "type": "boolean" },
+        "referralReason": { "type": "string", "maxLength": 500 },
+        "workerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workerVerified": { "type": "boolean" },
+        "supervisorNotes": { "type": "string", "maxLength": 2000 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "visitDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "beneficiaryId", "beneficiaryName", "beneficiaryVillage", "householdId",
+        "visitType", "status", "followUpStatus", "followUpDate", "transcript", "detectedLanguages",
+        "structuredData", "fieldSources", "alerts", "hasHighRiskAlert",
+        "missingFieldCount", "suppliesDistributed", "referralRequired",
+        "referralReason", "workerUid", "workerName", "workerVerified",
+        "supervisorNotes", "reviewedByUid", "visitDate", "createdAt", "updatedAt"
+      ]
+    },
+    "DrugKitItem": {
+      "title": "DrugKitItem",
+      "description": "ASHA/ANM drug-kit stock item tracking distributed and remaining quantities.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "openingStock": { "type": "number" },
+        "distributedQty": { "type": "number" },
+        "remainingQty": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "code", "itemName", "unit", "openingStock", "distributedQty", "remainingQty", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "AlertRule": {
+      "title": "AlertRule",
+      "description": "Configurable rule-based clinical alert threshold and status for frontline safety screening.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitType": { "type": "string", "enum": ["pregnancy_anc", "newborn_child", "vaccination", "general_home", "birth_death"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "severity": { "type": "string", "enum": ["high", "medium", "info"] },
+        "enabled": { "type": "boolean" },
+        "thresholdValue": { "type": "number" },
+        "thresholdUnit": { "type": "string", "maxLength": 40 },
+        "conditionSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "recommendation": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "code", "visitType", "title", "severity", "enabled", "thresholdValue", "thresholdUnit", "conditionSummary", "recommendation", "createdAt", "updatedAt"]
+    },
+    "HouseholdVisit": {
+      "title": "HouseholdVisit",
+      "description": "Parent household visit record linking one voice narration to multiple independent beneficiary visit records.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-\\s/]+$" },
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "visitDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "visitDateTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "transcript": { "type": "string", "maxLength": 12000 },
+        "detectedLanguages": { "type": "array" },
+        "beneficiaryIds": { "type": "array" },
+        "beneficiaryNames": { "type": "array" },
+        "visitRecordIds": { "type": "array" },
+        "identifiedCount": { "type": "number" },
+        "savedRecordCount": { "type": "number" },
+        "workerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "householdId", "village", "visitDate", "visitDateTime", "transcript",
+        "detectedLanguages", "beneficiaryIds", "beneficiaryNames", "visitRecordIds",
+        "identifiedCount", "savedRecordCount", "workerUid", "workerName",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles storing worker/supervisor RBAC role and preferences."
+    },
+    "/supervisors/{userId}": {
+      "schema": { "$ref": "#/entities/SupervisorEntry" },
+      "description": "Trusted supervisor role allowlist."
+    },
+    "/beneficiaries/{beneficiaryId}": {
+      "schema": { "$ref": "#/entities/Beneficiary" },
+      "description": "Registered household beneficiaries scoped by worker ownership and supervisor oversight."
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitRecord" },
+      "description": "Voice-documented home visit records with preserved transcripts, clinical fields, alerts, and review status."
+    },
+    "/householdVisits/{householdVisitId}": {
+      "schema": { "$ref": "#/entities/HouseholdVisit" },
+      "description": "Parent household visit documents linking a single narration to multiple independent beneficiary visit records."
+    },
+    "/drugKitStock/{itemId}": {
+      "schema": { "$ref": "#/entities/DrugKitItem" },
+      "description": "ASHA drug-kit stock tracking distributed and remaining supplies."
+    },
+    "/alertRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AlertRule" },
+      "description": "Configurable rule-based clinical alert definitions."
+    }
+  }
+}
