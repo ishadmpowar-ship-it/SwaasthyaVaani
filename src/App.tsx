@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -41,6 +43,7 @@ import {
   auth,
   BOOTSTRAPPED_SUPERVISOR_EMAIL,
   db,
+  FIREBASE_PROJECT_ID,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -162,6 +165,39 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const formatAuthError = useCallback((err: unknown): string => {
+    const code = (err as { code?: string })?.code || '';
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    switch (code) {
+      case 'auth/unauthorized-domain':
+        return `This domain (${hostname}) is not authorized for Google Sign-In. Add "${hostname}" in Firebase Console → Project "${FIREBASE_PROJECT_ID}" → Authentication → Settings → Authorized domains.`;
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return 'Google sign-in popup was closed before completing. Please try again.';
+      case 'auth/popup-blocked':
+        return 'Sign-in popup was blocked by the browser. Please allow popups for this site and try again.';
+      case 'auth/network-request-failed':
+        return 'Network error while contacting Google Sign-In. Check your internet connection and try again.';
+      default:
+        return err instanceof Error
+          ? err.message
+          : 'Sign-in was cancelled or blocked by the browser.';
+    }
+  }, []);
+
+  // Process any pending Google Sign-In redirect result (used on mobile/standalone fallback)
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      console.error('Google redirect sign-in error:', err);
+      setAuthError(formatAuthError(err));
+    });
+    return () => {
+      active = false;
+    };
+  }, [formatAuthError]);
 
   // Firebase Auth listener + UserProfile bootstrap
   useEffect(() => {
@@ -494,16 +530,30 @@ export default function App() {
     }
   }, [isOnline, authUser, offlineVisits.length, syncingOffline, handleSyncOfflineQueue]);
 
-  // Auth handlers
+  // Auth handlers (prefer signInWithPopup; automatically fall back to signInWithRedirect in top-level browsers when popups are blocked)
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Sign-in was cancelled or blocked by the browser.'
-      );
+      const code = (err as { code?: string })?.code || '';
+      const isTopLevelWindow =
+        typeof window !== 'undefined' && window.self === window.top;
+      if (
+        isTopLevelWindow &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(formatAuthError(redirectErr));
+          return;
+        }
+      }
+      setAuthError(formatAuthError(err));
     } finally {
       setSigningIn(false);
     }
