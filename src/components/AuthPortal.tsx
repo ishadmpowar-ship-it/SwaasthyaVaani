@@ -7,6 +7,7 @@ interface AuthPortalProps {
   lang: UiLanguage;
   onChangeLang: (lang: UiLanguage) => void;
   onSignIn: () => Promise<void>;
+  onEnterLocalDemo: () => void;
   signingIn: boolean;
   authError: string | null;
 }
@@ -15,6 +16,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   lang,
   onChangeLang,
   onSignIn,
+  onEnterLocalDemo,
   signingIn,
   authError,
 }) => {
@@ -99,19 +101,29 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={signingIn}
-              className="w-full min-h-[52px] px-5 py-3 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-semibold text-base rounded-xl transition-colors flex items-center justify-center gap-3 cursor-pointer"
-            >
-              {signingIn ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-5 h-5" />
-              )}
-              <span>{signingIn ? 'Signing in...' : t(lang, 'signInGoogle')}</span>
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={signingIn}
+                className="w-full min-h-[52px] px-5 py-3 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-semibold text-base rounded-xl transition-colors flex items-center justify-center gap-3 cursor-pointer"
+              >
+                {signingIn ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-5 h-5" />
+                )}
+                <span>{signingIn ? 'Signing in...' : t(lang, 'signInGoogle')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onEnterLocalDemo}
+                className="w-full min-h-[46px] px-5 py-2.5 bg-slate-100 hover:bg-slate-200/80 text-slate-800 font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>Continue in Local Demo Mode (No API Key Required)</span>
+              </button>
+            </div>
 
             <p className="text-xs text-slate-500 leading-relaxed">
               {t(lang, 'privacyNotice')} Uses synthetic demonstration data only.

@@ -22,16 +22,27 @@ export interface RetryRequestOptions {
   onRetry?: (info: RetryProgressInfo) => void;
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in to use voice AI features.');
+export async function fetchServerAiStatus(): Promise<{ aiConfigured: boolean }> {
+  try {
+    const res = await fetch('/api/health');
+    if (!res.ok) return { aiConfigured: false };
+    const data = (await res.json()) as { aiConfigured?: boolean };
+    return { aiConfigured: Boolean(data.aiConfigured) };
+  } catch {
+    return { aiConfigured: false };
   }
-  const token = await user.getIdToken();
-  return {
+}
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
   };
+  const user = auth.currentUser;
+  if (user) {
+    const token = await user.getIdToken();
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
@@ -84,6 +95,19 @@ async function postJsonWithBackoff<T>(
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         return data as T;
+      }
+
+      if (data?.code === 'API_KEY_NOT_CONFIGURED') {
+        throw new Error(
+          data.error ||
+            'API key not configured. Please configure your GEMINI_API_KEY to enable this feature.'
+        );
+      }
+
+      if (res.status === 401 && !auth.currentUser) {
+        throw new Error(
+          'Please sign in with Google to use cloud AI voice features, or continue with manual entry in Local Demo Mode.'
+        );
       }
 
       const retryable = isRetryableStatus(res.status, data?.retryable);

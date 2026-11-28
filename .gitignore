@@ -1,8 +1,27 @@
+# Dependencies
 node_modules/
+
+# Build & cache outputs
 build/
 dist/
 coverage/
-.DS_Store
-*.log
-.env*
+.vite/
+.vercel/
+.firebase/
+
+# Environment files & secrets (never commit secrets)
+.env
+.env.*
 !.env.example
+*.pem
+*.key
+serviceAccountKey*.json
+*-adminsdk-*.json
+
+# Logs & OS/editor metadata
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

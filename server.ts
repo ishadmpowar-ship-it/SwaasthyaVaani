@@ -24,10 +24,35 @@ try {
   console.warn('Could not read firebase-applet-config.json for token verification:', err);
 }
 
+const PLACEHOLDER_API_KEYS = new Set([
+  '',
+  'MY_GEMINI_API_KEY',
+  'your_gemini_api_key_here',
+  'YOUR_GEMINI_API_KEY',
+]);
+
+function isGeminiConfigured(): boolean {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  return key.length > 0 && !PLACEHOLDER_API_KEYS.has(key);
+}
+
+function requireGeminiKey(_req: Request, res: Response, next: NextFunction) {
+  if (!isGeminiConfigured()) {
+    res.status(503).json({
+      error:
+        'API key not configured. Please configure your GEMINI_API_KEY environment variable to enable AI voice features.',
+      code: 'API_KEY_NOT_CONFIGURED',
+      retryable: false,
+    });
+    return;
+  }
+  next();
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!isGeminiConfigured()) {
+    throw new Error('API key not configured. Please configure your GEMINI_API_KEY to enable this feature.');
   }
   return new GoogleGenAI({
     apiKey,
@@ -339,9 +364,13 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
 
-  // Health check
+  // Health check (reports optional AI availability without exposing secrets)
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'SwasthyaVaani' });
+    res.json({
+      status: 'ok',
+      service: 'SwasthyaVaani',
+      aiConfigured: isGeminiConfigured(),
+    });
   });
 
   function cleanAndValidateTranscript(raw: string): string {
@@ -372,7 +401,7 @@ async function startServer() {
   }
 
   // 1. Server-Side Audio Transcription with exponential backoff, per-attempt timeout, tailored multilingual prompts & adaptive model health ordering
-  app.post('/api/voice/transcribe', verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/voice/transcribe', requireGeminiKey, verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
     try {
       const { audioBase64, mimeType, beneficiaryName, visitType, excludeModels } = req.body ?? {};
       if (typeof audioBase64 !== 'string' || audioBase64.length < 20 || audioBase64.length > 10_500_000) {
@@ -530,7 +559,7 @@ async function startServer() {
   });
 
   // 2. Structured Extraction, Contradiction Detection & Single Follow-Up Question (exponential backoff + model failover)
-  app.post('/api/voice/extract', verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/voice/extract', requireGeminiKey, verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
     try {
       const {
         visitType,
@@ -765,7 +794,7 @@ ${VISIT_FIELD_SPEC[visitType]}`;
   });
 
   // 2b. Multi-Beneficiary Household Visit Extraction (One Recording -> One Household Visit -> Multiple Separate Beneficiary Records)
-  app.post('/api/voice/extract-household', verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/voice/extract-household', requireGeminiKey, verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
     try {
       const { transcript, uiLanguage = 'en' } = req.body ?? {};
       if (typeof transcript !== 'string' || transcript.trim().length < 5 || transcript.length > 12000) {
@@ -968,7 +997,7 @@ STRICT RULES:
   });
 
   // 3. Text-to-Speech for Follow-Up Questions via gemini-3.8-flash-lite-tts
-  app.post('/api/voice/tts', verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/voice/tts', requireGeminiKey, verifyFirebaseToken, async (req: AuthedRequest, res: Response) => {
     try {
       const { text } = req.body ?? {};
       if (typeof text !== 'string' || text.trim().length < 2 || text.length > 500) {

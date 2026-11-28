@@ -69,10 +69,15 @@ import {
   seedSyntheticWorkspace,
 } from './data/seedData';
 import {
+  loadLocalDemoWorkspace,
+  saveLocalDemoWorkspace,
+} from './data/localDemoData';
+import {
   loadOfflineVisits,
   removeOfflineVisit,
   saveOfflineVisit,
 } from './services/offlineStore';
+import { fetchServerAiStatus } from './services/voiceApi';
 import { AuthPortal } from './components/AuthPortal';
 import { BeneficiarySelector } from './components/BeneficiarySelector';
 import { VoiceVisitWorkflow } from './components/VoiceVisitWorkflow';
@@ -93,6 +98,8 @@ type AppView =
 export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [localDemoMode, setLocalDemoMode] = useState(false);
+  const [serverAiConfigured, setServerAiConfigured] = useState<boolean | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -165,6 +172,28 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  // Check whether optional server-side GEMINI_API_KEY is configured
+  useEffect(() => {
+    let mounted = true;
+    fetchServerAiStatus().then(({ aiConfigured }) => {
+      if (mounted) setServerAiConfigured(aiConfigured);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Persist local demo workspace updates automatically to browser storage
+  useEffect(() => {
+    if (!localDemoMode || !dataLoaded) return;
+    saveLocalDemoWorkspace({
+      beneficiaries,
+      visits,
+      drugKitItems,
+      alertRules,
+    });
+  }, [localDemoMode, dataLoaded, beneficiaries, visits, drugKitItems, alertRules]);
 
   const formatAuthError = useCallback((err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
@@ -559,8 +588,37 @@ export default function App() {
     }
   };
 
+  const handleEnterLocalDemo = () => {
+    const ws = loadLocalDemoWorkspace();
+    setLocalDemoMode(true);
+    setAuthError(null);
+    setUserProfile({
+      uid: 'local_demo_worker',
+      displayName: 'ASHA Demo Worker',
+      email: 'local-demo@swasthyavaani.local',
+      role: 'worker',
+      assignedVillage: 'Shirurwadi PHC Sector',
+      preferredLanguage: lang,
+    });
+    setBeneficiaries(ws.beneficiaries);
+    setVisits(ws.visits);
+    setDrugKitItems(ws.drugKitItems);
+    setAlertRules(ws.alertRules);
+    setDataLoaded(true);
+    setView('home');
+  };
+
   const handleSignOut = async () => {
-    await signOut(auth);
+    if (authUser) {
+      await signOut(auth);
+    }
+    setLocalDemoMode(false);
+    setUserProfile(null);
+    setBeneficiaries([]);
+    setVisits([]);
+    setDrugKitItems([]);
+    setAlertRules([]);
+    setDataLoaded(false);
     setView('home');
     setSelectedBeneficiary(null);
     setActiveDraft(null);
@@ -594,9 +652,11 @@ export default function App() {
     lmpDate: string;
     eddDate: string;
   }): Promise<Beneficiary> => {
-    if (!authUser || !userProfile) throw new Error('Please sign in first.');
+    const activeUid = authUser?.uid || (localDemoMode ? 'local_demo_worker' : '');
+    if (!activeUid || !userProfile) throw new Error('Please sign in first.');
     const id = `ben_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const payload = {
+    const baseRecord: Beneficiary = {
+      id,
       name: input.name,
       age: input.age,
       ageUnit: input.ageUnit,
@@ -609,10 +669,23 @@ export default function App() {
       lmpDate: input.lmpDate,
       eddDate: input.eddDate,
       dedupeKey: buildDedupeKey(input.name, input.householdId, input.village),
-      registeredByUid: authUser.uid,
+      registeredByUid: activeUid,
       registeredByName: userProfile.displayName,
       activeRiskCount: 0,
       lastVisitDate: '',
+    };
+
+    if (localDemoMode && !authUser) {
+      setBeneficiaries((prev) =>
+        [...prev, baseRecord].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      showToast('success', `Registered ${input.name} (${input.householdId}) in Local Demo Mode.`);
+      return baseRecord;
+    }
+
+    const { id: _ignoreId, ...benFields } = baseRecord;
+    const payload = {
+      ...benFields,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -627,11 +700,57 @@ export default function App() {
     return { id, ...payload };
   };
 
-  // Save visit (online Firestore OR honest offline local queue fallback)
+  // Save visit (local demo storage, online Firestore, OR honest offline local queue fallback)
   const handleSaveVisit = async (
     visitPayload: Omit<VisitRecord, 'createdAt' | 'updatedAt'>,
     isDraft: boolean
   ) => {
+    if (localDemoMode && !authUser) {
+      const savedRecord = visitPayload as VisitRecord;
+      setVisits((prev) => {
+        const exists = prev.some((v) => v.id === savedRecord.id);
+        const next = exists
+          ? prev.map((v) => (v.id === savedRecord.id ? savedRecord : v))
+          : [savedRecord, ...prev];
+        return next.sort((a, b) => (b.visitDate || '').localeCompare(a.visitDate || ''));
+      });
+      setBeneficiaries((prev) =>
+        prev.map((b) =>
+          b.id === savedRecord.beneficiaryId
+            ? {
+                ...b,
+                lastVisitDate: savedRecord.visitDate,
+                activeRiskCount: savedRecord.alerts.filter((a) => a.severity === 'high').length,
+              }
+            : b
+        )
+      );
+      if (savedRecord.status === 'confirmed' && savedRecord.suppliesDistributed.length > 0) {
+        setDrugKitItems((prev) =>
+          prev.map((item) => {
+            const sup = savedRecord.suppliesDistributed.find((s) => s.code === item.code);
+            if (!sup || sup.quantity <= 0) return item;
+            return {
+              ...item,
+              distributedQty: item.distributedQty + sup.quantity,
+              remainingQty: Math.max(0, item.remainingQty - sup.quantity),
+            };
+          })
+        );
+      }
+      showToast(
+        'success',
+        isDraft
+          ? 'Draft saved locally. You can resume it anytime from the Home screen.'
+          : 'Visit saved in Local Demo Mode! Beneficiary history & Supervisor Dashboard updated.'
+      );
+      setActiveDraft(null);
+      setSelectedBeneficiary(null);
+      setIsDemoVisit(false);
+      setView('home');
+      return;
+    }
+
     if (!isOnline) {
       const updated = saveOfflineVisit(visitPayload as VisitRecord);
       setOfflineVisits(updated);
@@ -924,6 +1043,22 @@ export default function App() {
     delta: number,
     mode: 'restock' | 'distribute'
   ) => {
+    if (localDemoMode && !authUser) {
+      setDrugKitItems((prev) =>
+        prev.map((k) =>
+          k.id !== item.id
+            ? k
+            : mode === 'restock'
+              ? { ...k, openingStock: k.openingStock + delta, remainingQty: k.remainingQty + delta }
+              : {
+                  ...k,
+                  distributedQty: k.distributedQty + delta,
+                  remainingQty: Math.max(0, k.remainingQty - delta),
+                }
+        )
+      );
+      return;
+    }
     const updates =
       mode === 'restock'
         ? {
@@ -953,6 +1088,23 @@ export default function App() {
       supervisorNotes: string;
     }
   ) => {
+    if (localDemoMode && !authUser) {
+      setVisits((prev) =>
+        prev.map((v) =>
+          v.id === visit.id
+            ? {
+                ...v,
+                status: updates.status,
+                followUpStatus: updates.followUpStatus,
+                followUpDate: updates.followUpDate,
+                supervisorNotes: updates.supervisorNotes,
+                reviewedByUid: 'local_demo_worker',
+              }
+            : v
+        )
+      );
+      return;
+    }
     if (!authUser) return;
     try {
       await updateDoc(doc(db, 'visits', visit.id), {
@@ -973,6 +1125,16 @@ export default function App() {
     rule: AlertRule,
     updates: { enabled: boolean; thresholdValue: number }
   ) => {
+    if (localDemoMode && !authUser) {
+      setAlertRules((prev) =>
+        prev.map((r) =>
+          r.id === rule.id
+            ? { ...r, enabled: updates.enabled, thresholdValue: updates.thresholdValue }
+            : r
+        )
+      );
+      return;
+    }
     try {
       await updateDoc(doc(db, 'alertRules', rule.id), {
         enabled: updates.enabled,
@@ -1041,17 +1203,21 @@ export default function App() {
     );
   }
 
-  if (!authUser) {
+  if (!authUser && !localDemoMode) {
     return (
       <AuthPortal
         lang={lang}
         onChangeLang={setLang}
         onSignIn={handleGoogleSignIn}
+        onEnterLocalDemo={handleEnterLocalDemo}
         signingIn={signingIn}
         authError={authError}
       />
     );
   }
+
+  const activeWorkerUid = authUser?.uid || 'local_demo_worker';
+  const activeWorkerEmail = authUser?.email || 'local-demo@swasthyavaani.local';
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -1124,7 +1290,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-slate-600">
             <span className="font-semibold text-slate-900">
-              {userProfile?.displayName || authUser.email}
+              {userProfile?.displayName || activeWorkerEmail}
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -1220,6 +1386,17 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-10 space-y-6">
+        {/* Optional AI API Key Notice (only shown when GEMINI_API_KEY is not configured) */}
+        {serverAiConfigured === false && (
+          <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-100 border border-slate-200 text-slate-800 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong className="font-semibold text-slate-900">API key not configured:</strong>{' '}
+              AI voice transcription and extraction require <span className="font-mono">GEMINI_API_KEY</span>. All manual visit documentation, clinical risk alerts, beneficiary registers, drug-kit stock tracking, and the Supervisor Dashboard remain fully functional.
+            </p>
+          </div>
+        )}
+
         {/* Offline Banner */}
         {!isOnline && (
           <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-sm">
@@ -1534,8 +1711,8 @@ export default function App() {
             drugKitItems={drugKitItems}
             isOnline={isOnline}
             isDemoMode={isDemoVisit}
-            workerUid={authUser.uid}
-            workerName={userProfile?.displayName || authUser.email || 'ASHA Worker'}
+            workerUid={activeWorkerUid}
+            workerName={userProfile?.displayName || activeWorkerEmail || 'ASHA Worker'}
             onSaveVisit={handleSaveVisit}
             onCancel={() => {
               setActiveDraft(null);
@@ -1600,7 +1777,7 @@ export default function App() {
             alertRules={alertRules}
             isSupervisor={canAccessSupervisorView}
             isGlobalSupervisor={isGlobalSupervisor}
-            signedInEmail={authUser.email || ''}
+            signedInEmail={activeWorkerEmail}
             onEnableSupervisorMode={() => setActiveRoleMode('supervisor')}
             onReviewVisit={handleReviewVisit}
             onUpdateAlertRule={handleUpdateAlertRule}
